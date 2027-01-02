@@ -115,17 +115,7 @@ Every buyer makes 4 requests on arrival: load the page, load the product data, c
 
 ## 5. Architecture
 
-```mermaid
-flowchart TD
-    B["Buyer's browser"] --> CDN["CDN<br/>cached page and product"]
-    CDN --> L["Waiting line<br/>Redis tickets, signs passes"]
-    CDN -->|with pass| C["Checkout servers<br/>verify pass, no stored data"]
-    C <-->|webhook| P["Payment provider<br/>outside our system"]
-    C --> DB[("MySQL<br/>sharded by shop_id")]
-    DB -->|outbox| R["Outbox worker"]
-    R --> Q["Event queue<br/>order.created"]
-    Q --> W["Workers<br/>email, warehouse, dashboard"]
-```
+![Architecture: the buyer's browser goes through the CDN to the waiting line, or with a pass to the checkout servers. They talk to the payment provider and MySQL. An outbox worker publishes events to a queue for the email, warehouse and dashboard workers.](architecture.png)
 
 **One buyer, end to end**
 

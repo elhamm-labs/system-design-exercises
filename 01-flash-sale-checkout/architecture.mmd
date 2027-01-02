@@ -1,0 +1,9 @@
+flowchart TD
+    B["Buyer's browser"] --> CDN["CDN<br/>cached page and product"]
+    CDN --> L["Waiting line<br/>Redis tickets, signs passes"]
+    CDN -->|with pass| C["Checkout servers<br/>verify pass, no stored data"]
+    C <-->|webhook| P["Payment provider<br/>outside our system"]
+    C --> DB[("MySQL<br/>sharded by shop_id")]
+    DB -->|outbox| R["Outbox worker"]
+    R --> Q["Event queue<br/>order.created"]
+    Q --> W["Workers<br/>email, warehouse, dashboard"]
