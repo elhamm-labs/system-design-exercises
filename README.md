@@ -4,10 +4,13 @@ E-commerce system design problems, each worked from requirements to failure hand
 
 I work through each exercise with Claude as my design coach. It asks one question at a time, gives hints when I ask and explains concepts when I need it. I reason my way to the decisions, and Claude writes up most of the notes.
 
-| # | Exercise | Main topics | Board |
-|---|---|---|---|
-| 1 | [Flash-sale checkout](01-flash-sale-checkout/README.md) | Inventory holds, waiting line, hot shard, outbox | [Miro](https://miro.com/app/board/uXjVEB6behk=/) |
-| 2 | [Real-time inventory across four channels](02-real-time-inventory/README.md) | Row locks, oversell handling, channel sync, reconciliation | [Miro](https://miro.com/app/board/uXjVEAN3vtE=/) |
+## Exercises
+
+**1. [Flash-sale checkout](01-flash-sale-checkout/README.md)** · [Miro board](https://miro.com/app/board/uXjVEB6behk=/)<br>
+Inventory holds, waiting line, hot shard, outbox
+
+**2. [Real-time inventory across four channels](02-real-time-inventory/README.md)** · [Miro board](https://miro.com/app/board/uXjVEAN3vtE=/)<br>
+Row locks, oversell handling, channel sync, reconciliation
 
 ## How each exercise is worked
 

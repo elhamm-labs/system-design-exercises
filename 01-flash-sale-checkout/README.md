@@ -26,41 +26,64 @@ A creator announces a drop on their Acme Commerce store: 10,000 units of one pro
 
 **How well** (practice assumptions)
 
-| Quality | Target |
-|---|---|
-| Load | 1M buyers arrive in the first minute |
-| Fairness | At most 2 units per customer, matched on account, card and address |
-| Other shops | p50, p95 and p99 response times stay within 10% of normal, with no rise in error rate |
-| Speed | Product page p95 under 500 ms |
-| Availability | Checkout succeeds for 99.9% of admitted buyers, not counting declined cards |
+- **Load:** 1M buyers arrive in the first minute.
+- **Fairness:** at most 2 units per customer, matched on account, card and address.
+- **Other shops:** p50, p95 and p99 response times stay within 10% of normal, with no rise in error rate.
+- **Speed:** product page p95 under 500 ms.
+- **Availability:** checkout succeeds for 99.9% of admitted buyers, not counting declined cards.
 
 **What must never go wrong:** selling more than 10,000 units. Underselling matters too, so no units may stay stuck in abandoned checkouts.
 
 ## 2. Estimates
 
-| What | Calculation | Result |
-|---|---|---|
-| Average arrivals | 1,000,000 / 60 | about 16,700 buyers per second |
-| Peak arrivals | × 5 (assumed peak factor) | about 83,500 buyers per second |
-| Peak requests | × 4 requests each (assumed) | about 334,000 per second |
-| Reads: page, product data, availability | 3/4 of requests | about 250,000 per second |
-| Writes: join the line | 1/4 of requests | about 83,500 per second |
-| Orders | limited by stock | at most 10,000 in total |
+Every buyer makes 4 requests on arrival: load the page, load the product data, check availability and join the line.
+
+- **Average arrivals:** 1,000,000 / 60 = about 16,700 buyers per second
+- **Peak arrivals:** × 5 (assumed peak factor) = about 83,500 buyers per second
+- **Peak requests:** × 4 requests each (assumed) = about 334,000 per second
+- **Reads** (page, product data, availability): 3/4 = about 250,000 per second
+- **Writes** (join the line): 1/4 = about 83,500 per second
+- **Orders:** at most 10,000 in total, limited by stock
 
 **So this means:**
 
 - All 250,000 reads per second hit one product, which is a hot key. A cached copy refreshed every second cuts that to about 1 database read per second per copy.
-- The cached count is only for display and may be 1 second old. The database decides who gets a unit, at the moment the hold is placed.
-- Almost everyone in line leaves without a unit. The line must absorb the crowd so that checkout sees a small, steady flow.
+- The cached count is only for display and may be 1 second old. The database decides who gets a unit when the hold is placed, so an old count on the page can't cause overselling.
+- Almost everyone in line leaves without a unit, because 1 million buyers want 10,000 units. The line must absorb the crowd so that checkout sees a small, steady flow.
 
 ## 3. API
 
-| Step | Request | Main responses |
-|---|---|---|
-| Join the line | `POST /drops/{dropId}/line` | `201` ticketId, status = waiting |
-| Is it my turn? | `GET /drops/{dropId}/line/{ticketId}` | `200` waiting: peopleAhead, askAgainInSeconds<br>`200` admitted: checkoutPass, passExpiresAt |
-| Start checkout, which places the hold | `POST /checkouts` with items (productId, quantity) | `201` checkoutId, status = held, holdExpiresAt<br>`409` not_available, mayReturn |
-| Pay | `POST /checkouts/{checkoutId}/payments` with cardToken | `201` succeeded: orderId<br>`402` declined: may retry while held<br>`202` pending: poll `GET /checkouts/{checkoutId}` |
+**1. Join the line**
+
+`POST /drops/{dropId}/line`
+
+- `201`: ticketId, status = waiting
+
+**2. Is it my turn?** (polling)
+
+`GET /drops/{dropId}/line/{ticketId}`
+
+- `200` waiting: peopleAhead, askAgainInSeconds
+- `200` admitted: checkoutPass, passExpiresAt
+
+**3. Start checkout**, which places the hold
+
+`POST /checkouts` with items (productId, quantity)
+
+- `201`: checkoutId, status = held, holdExpiresAt
+- `409`: not_available, mayReturn
+
+`409` means no unit is free right now, for either reason, held or sold. `mayReturn` then tells you which.
+
+**4. Pay**
+
+`POST /checkouts/{checkoutId}/payments` with cardToken
+
+- `201` succeeded: paymentId
+- `402` declined: may retry while held
+- `202` pending: poll `GET /checkouts/{checkoutId}`
+
+**Rules for all calls**
 
 - Every request carries a login token, and every `POST` carries an `Idempotency-Key`.
 - Starting checkout also needs the `Checkout-Pass` handed out by the line.
@@ -71,20 +94,18 @@ A creator announces a drop on their Acme Commerce store: 10,000 units of one pro
 
 **MySQL, sharded by `shop_id`.** Every table below also has a `shop_id`.
 
-| Table | Columns |
-|---|---|
-| `product_variant` | id, attributes, price |
-| `stock` | id, variant_id (indexed), quantity |
-| `hold` | id, variant_id, checkout_id, expires_at |
-| `checkout` | id, account_id, status |
-| `payment` | id, checkout_id (indexed), payment_intent_id (unique), status, amount |
-| `order` | id, account_id, checkout_id (unique) |
-| `order_item` | order_id, variant_id, quantity, price_paid |
-| `outbox` | id, event, order_id, published_at |
+- **`product_variant`**: id, attributes, price
+- **`stock`**: id, variant_id (indexed), quantity
+- **`hold`**: id, variant_id, checkout_id, expires_at
+- **`checkout`**: id, account_id, status
+- **`payment`**: id, checkout_id (indexed), payment_intent_id (unique), status, amount
+- **`order`**: id, account_id, checkout_id (unique)
+- **`order_item`**: order_id, variant_id, quantity, price_paid
+- **`outbox`**: id, event, order_id, published_at
 
 **The `hold` table is what prevents overselling.** It has one row per unit, so 10,000 rows. A row is free when `checkout_id` is empty or `expires_at` has passed.
 
-- The row lock, taken with [`SKIP LOCKED`](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html), protects the milliseconds in which a row is chosen.
+- The row lock, taken with [`SKIP LOCKED`](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html), stops two buyers from picking the same row at the same instant.
 - The fields protect the 5 minutes while the buyer pays.
 - An expired row is taken over by the next buyer. A cleanup job releases the rest.
 
@@ -95,7 +116,7 @@ A creator announces a drop on their Acme Commerce store: 10,000 units of one pro
 ## 5. Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
     B["Buyer's browser"] --> CDN["CDN<br/>cached page and product"]
     CDN --> L["Waiting line<br/>Redis tickets, signs passes"]
     CDN -->|with pass| C["Checkout servers<br/>verify pass, no stored data"]
@@ -126,11 +147,9 @@ flowchart LR
 
 **The webhook is late or repeated.** Lock the payment row, then read its status.
 
-| Payment status | Hold exists? | Action |
-|---|---|---|
-| Already succeeded | – | Do nothing, reply OK |
-| Pending | Yes | Create the order |
-| Pending | No | Refund, email the buyer, mark as refunded |
+- **Already succeeded:** do nothing, reply OK.
+- **Pending, and the hold exists:** create the order.
+- **Pending, and no hold:** refund, email the buyer, mark as refunded.
 
 If two copies arrive at once, the second waits for the lock and then sees "succeeded". The unique `checkout_id` on `order` is the backup.
 
@@ -169,11 +188,9 @@ If two copies arrive at once, the second waits for the lock and then sees "succe
 
 **What to alert on**
 
-| Number | Act when | Why |
-|---|---|---|
-| Units sold + units held | Above 10,000 | Overselling |
-| MySQL p95 and p99 | Above 3 times normal, for example 60 ms when normal is 20 ms | The shared server is struggling |
-| Payment provider p95 and p99 | Above a few seconds | Holds may run out while buyers pay |
+- **Units sold + units held:** act above 10,000. It means overselling.
+- **MySQL p95 and p99:** act above 3 times normal, for example 60 ms when normal is 20 ms. The shared server is struggling.
+- **Payment provider p95 and p99:** act above a few seconds. Holds may run out while buyers pay.
 
 **How to load test**
 
