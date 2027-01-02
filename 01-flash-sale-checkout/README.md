@@ -111,7 +111,7 @@ Every buyer makes 4 requests on arrival: load the page, load the product data, c
 
 **The waiting line has its own in-memory store**, for example Redis, holding `line_ticket`: ticket_id, drop_id, account_id, place, status. It is separate because about 83,500 joins per second must not reach the orders database.
 
-**Why `shop_id` and not `customer_id`?** Creating the order, deleting the hold and reducing the stock must happen in one transaction. Sharding by `shop_id` keeps all three on one server. With `customer_id`, a crash between two servers could cause an oversell.
+**Why `shop_id`?** Creating the order, deleting the hold and reducing the stock must happen in one transaction. Sharding by `shop_id` keeps all three on one server.
 
 ## 5. Architecture
 
